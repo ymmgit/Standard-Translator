@@ -1,0 +1,5 @@
+{
+  "name": "Standard Linguist",
+  "description": "A bilingual analysis tool for technical standards. It analyzes tone and style, and extracts a glossary and phrase list from English originals and Chinese translations.",
+  "requestFramePermissions": []
+}
