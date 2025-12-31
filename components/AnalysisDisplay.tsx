@@ -2,7 +2,6 @@
 import React, { useState } from 'react';
 import { AnalysisResult, GlossaryItem } from '../types';
 import { Book, List, Type, Download, ArrowRight, Check, X, Edit3, ChevronLeft, ChevronRight, Wand2, Loader2, CheckCircle, FileJson, FileSpreadsheet, RotateCcw, Lock, Copy } from 'lucide-react';
-import { utils, writeFile } from 'xlsx';
 import { refineGlossary } from '../services/geminiService';
 
 interface AnalysisDisplayProps {
@@ -28,7 +27,7 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
     newGlossary[globalIndex] = {
       ...item,
       userCorrection: item.translation,
-      isConfirmed: false 
+      isConfirmed: false
     };
     onUpdate({ ...result, glossary: newGlossary });
   };
@@ -108,52 +107,41 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
   };
 
   const handleExport = () => {
-    const wb = utils.book_new();
-
-    // 1. Detailed Review Sheet
-    const glossaryData = result.glossary.map(item => ({
-      "Term (English)": item.term,
-      "Translation (Original)": item.translation,
-      "AI Suggestion": item.suggestion || "",
-      "User Correction (Final)": item.userCorrection || "",
-      "Status": item.isConfirmed ? "Confirmed" : "Review Pending",
-      "Context / Notes": item.context || ""
-    }));
-    const wsGlossary = utils.json_to_sheet(glossaryData);
-    
-    wsGlossary['!cols'] = [
-      { wch: 25 }, { wch: 25 }, { wch: 25 }, { wch: 25 }, { wch: 15 }, { wch: 40 }
-    ];
-    utils.book_append_sheet(wb, wsGlossary, "Detailed Review");
-
-    // 2. Final Clean Version Sheet (Requested)
+    // Generate CSV with only English and Final Chinese
     const finalData = result.glossary.map(item => ({
       "English Term": item.term,
       "Chinese Term": item.userCorrection || item.translation // Use correction if exists, else original
     }));
-    const wsFinal = utils.json_to_sheet(finalData);
-    wsFinal['!cols'] = [{ wch: 40 }, { wch: 40 }];
-    utils.book_append_sheet(wb, wsFinal, "Final Version");
 
-    // 3. Phrases Sheet
-    const phraseData = result.phrases.map(item => ({
-      "English Phrase": item.english,
-      "Chinese Translation": item.chinese
-    }));
-    const wsPhrases = utils.json_to_sheet(phraseData);
-    wsPhrases['!cols'] = [{ wch: 60 }, { wch: 60 }];
-    utils.book_append_sheet(wb, wsPhrases, "Key Phrases");
-
-    // 4. Tone Sheet
-    const toneData = [
-      { "Section": "Analysis", "Content": result.toneAndStyle }
+    // Convert to CSV
+    const headers = ["English Term", "Chinese Term"];
+    const csvRows = [
+      headers.join(','), // Header row
+      ...finalData.map(row => {
+        // Escape fields that contain commas or quotes
+        const escapeField = (field: string) => {
+          if (field.includes(',') || field.includes('"') || field.includes('\n')) {
+            return `"${field.replace(/"/g, '""')}"`;
+          }
+          return field;
+        };
+        return `${escapeField(row["English Term"])},${escapeField(row["Chinese Term"])}`;
+      })
     ];
-    const wsTone = utils.json_to_sheet(toneData);
-    wsTone['!cols'] = [{ wch: 15 }, { wch: 100 }];
-    utils.book_append_sheet(wb, wsTone, "Tone & Style");
 
+    const csvContent = csvRows.join('\n');
+
+    // Create download
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' }); // BOM for Excel UTF-8 compatibility
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
     const date = new Date().toISOString().split('T')[0];
-    writeFile(wb, `Standard_Analysis_${date}.xlsx`);
+    link.href = url;
+    link.download = `Standard_Analysis_${date}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   // --- Summary View Logic ---
@@ -200,10 +188,10 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
             className="flex flex-col items-center justify-center w-full sm:w-64 p-6 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105 group"
           >
             <FileSpreadsheet size={32} className="mb-2" />
-            <span className="text-lg font-bold">Download Excel Report</span>
-            <span className="text-xs text-emerald-100 mt-1 opacity-80 group-hover:opacity-100">Final Consolidated File</span>
+            <span className="text-lg font-bold">Download CSV Report</span>
+            <span className="text-xs text-emerald-100 mt-1 opacity-80 group-hover:opacity-100">Final Glossary</span>
           </button>
-          
+
           <button
             onClick={onSaveProject}
             className="flex flex-col items-center justify-center w-full sm:w-64 p-6 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105 group"
@@ -215,13 +203,13 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
         </div>
 
         <div className="text-center pt-8">
-           <button 
-             onClick={() => setShowSummary(false)}
-             className="text-slate-500 hover:text-slate-700 text-sm font-medium flex items-center justify-center gap-2 mx-auto transition-colors"
-           >
-             <RotateCcw size={14} />
-             Return to Review Mode
-           </button>
+          <button
+            onClick={() => setShowSummary(false)}
+            className="text-slate-500 hover:text-slate-700 text-sm font-medium flex items-center justify-center gap-2 mx-auto transition-colors"
+          >
+            <RotateCcw size={14} />
+            Return to Review Mode
+          </button>
         </div>
       </div>
     );
@@ -230,18 +218,18 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
   // --- Standard View ---
   return (
     <div className="space-y-6 animate-fade-in">
-      
+
       {/* Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h2 className="text-xl font-bold text-slate-800">Analysis Results</h2>
         <div className="flex gap-2">
-            <button
+          <button
             onClick={handleExport}
             className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-lg transition-colors shadow-sm hover:shadow"
-            >
+          >
             <Download size={16} />
-            Export Excel
-            </button>
+            Download CSV
+          </button>
         </div>
       </div>
 
@@ -267,7 +255,7 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
             </span>
           </div>
           <div className="text-sm text-slate-500">
-             Page {currentPage} of {totalPages}
+            Page {currentPage} of {totalPages}
           </div>
         </div>
 
@@ -288,31 +276,31 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
                 const isConfirmed = item.isConfirmed;
 
                 return (
-                  <tr 
-                    key={globalIndex} 
+                  <tr
+                    key={globalIndex}
                     className={`transition-colors group ${isConfirmed ? 'bg-emerald-50/40' : 'hover:bg-slate-50/50'}`}
                   >
                     <td className="px-4 py-3 text-sm font-medium text-slate-900 align-top">
                       {item.term}
                       {isConfirmed && <CheckCircle size={14} className="inline-block ml-2 text-emerald-500" />}
                     </td>
-                    
+
                     {/* Translation Column with Selection Button */}
                     <td className="px-4 py-3 text-sm text-slate-700 align-top">
                       <div className={`flex flex-col items-start gap-1 ${isConfirmed ? 'opacity-50' : ''}`}>
-                         <span>{item.translation}</span>
-                         {!isConfirmed && (
-                            <button
-                                onClick={() => handleUseOriginal(globalIndex)}
-                                className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 text-xs bg-white text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 border border-slate-200 hover:border-emerald-200 px-2 py-1 rounded-md shadow-sm font-medium mt-1"
-                                title="Use this translation"
-                            >
-                                <ArrowRight size={12} /> Use
-                            </button>
-                         )}
+                        <span>{item.translation}</span>
+                        {!isConfirmed && (
+                          <button
+                            onClick={() => handleUseOriginal(globalIndex)}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 text-xs bg-white text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 border border-slate-200 hover:border-emerald-200 px-2 py-1 rounded-md shadow-sm font-medium mt-1"
+                            title="Use this translation"
+                          >
+                            <ArrowRight size={12} /> Use
+                          </button>
+                        )}
                       </div>
                     </td>
-                    
+
                     {/* AI Suggestion Column */}
                     <td className="px-4 py-3 text-sm align-top">
                       {item.suggestion ? (
@@ -322,19 +310,19 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
                           </div>
                           {!isConfirmed && (
                             <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <button
-                                  onClick={() => handleAcceptSuggestion(globalIndex)}
-                                  className="flex items-center gap-1.5 text-xs bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 px-2 py-1 rounded-md transition-colors font-medium"
-                                  title="Use this suggestion"
-                                >
-                                  <ArrowRight size={12} /> Use
-                                </button>
-                                <button
-                                  onClick={() => handleRejectSuggestion(globalIndex)}
-                                  className="flex items-center gap-1.5 text-xs bg-slate-50 text-slate-500 hover:bg-red-50 hover:text-red-600 border border-slate-200 hover:border-red-200 px-2 py-1 rounded-md transition-colors font-medium"
-                                >
-                                  <X size={14} /> Dismiss
-                                </button>
+                              <button
+                                onClick={() => handleAcceptSuggestion(globalIndex)}
+                                className="flex items-center gap-1.5 text-xs bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 px-2 py-1 rounded-md transition-colors font-medium"
+                                title="Use this suggestion"
+                              >
+                                <ArrowRight size={12} /> Use
+                              </button>
+                              <button
+                                onClick={() => handleRejectSuggestion(globalIndex)}
+                                className="flex items-center gap-1.5 text-xs bg-slate-50 text-slate-500 hover:bg-red-50 hover:text-red-600 border border-slate-200 hover:border-red-200 px-2 py-1 rounded-md transition-colors font-medium"
+                              >
+                                <X size={14} /> Dismiss
+                              </button>
                             </div>
                           )}
                         </div>
@@ -356,8 +344,8 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
                             className={`w-full text-sm rounded-md border px-3 py-2 shadow-sm outline-none transition-all
                               ${isConfirmed
                                 ? 'bg-transparent border-transparent text-slate-800 font-semibold pl-0'
-                                : item.userCorrection 
-                                  ? 'border-emerald-300 bg-emerald-50/30 text-emerald-900 focus:ring-2 focus:ring-emerald-500' 
+                                : item.userCorrection
+                                  ? 'border-emerald-300 bg-emerald-50/30 text-emerald-900 focus:ring-2 focus:ring-emerald-500'
                                   : 'border-slate-200 bg-white text-slate-700 focus:ring-2 focus:ring-indigo-500'
                               }
                             `}
@@ -407,60 +395,60 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ result, onUpdate, onS
 
         {/* Pagination & Iterative Control */}
         <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
-           <div className="flex items-center gap-2">
-              <button 
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <ChevronLeft size={18} />
-              </button>
-              <span className="text-sm font-medium text-slate-700">
-                Page {currentPage} of {totalPages}
-              </span>
-              <button 
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <ChevronRight size={18} />
-              </button>
-           </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <span className="text-sm font-medium text-slate-700">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              disabled={currentPage === totalPages}
+              className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
 
-           <div className="flex items-center gap-3">
-              {/* AI Refine Button */}
-              {currentPage < totalPages && (
-                <button
-                    onClick={handleRefineRemaining}
-                    disabled={isRefining}
-                    className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-100 shadow-sm transition-all disabled:opacity-70 disabled:cursor-not-allowed text-sm font-medium"
-                    title="Use your corrections on this page to improve suggestions for all remaining pages"
-                >
-                    {isRefining ? (
-                      <>
-                        <Loader2 size={16} className="animate-spin" />
-                        Refining Remaining Terms...
-                      </>
-                    ) : (
-                      <>
-                        <Wand2 size={16} />
-                        Refine Next {result.glossary.length - (startIndex + ITEMS_PER_PAGE)} Terms
-                      </>
-                    )}
-                </button>
-              )}
+          <div className="flex items-center gap-3">
+            {/* AI Refine Button */}
+            {currentPage < totalPages && (
+              <button
+                onClick={handleRefineRemaining}
+                disabled={isRefining}
+                className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-100 shadow-sm transition-all disabled:opacity-70 disabled:cursor-not-allowed text-sm font-medium"
+                title="Use your corrections on this page to improve suggestions for all remaining pages"
+              >
+                {isRefining ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    Refining Remaining Terms...
+                  </>
+                ) : (
+                  <>
+                    <Wand2 size={16} />
+                    Refine Next {result.glossary.length - (startIndex + ITEMS_PER_PAGE)} Terms
+                  </>
+                )}
+              </button>
+            )}
 
-              {/* Finish Button - Only on last page */}
-              {currentPage === totalPages && (
-                 <button 
-                    onClick={() => setShowSummary(true)}
-                    className="flex items-center gap-2 px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 shadow-md transition-all hover:scale-105 font-medium"
-                 >
-                    <CheckCircle size={18} />
-                    Finish & Consolidate
-                 </button>
-              )}
-           </div>
+            {/* Finish Button - Only on last page */}
+            {currentPage === totalPages && (
+              <button
+                onClick={() => setShowSummary(true)}
+                className="flex items-center gap-2 px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 shadow-md transition-all hover:scale-105 font-medium"
+              >
+                <CheckCircle size={18} />
+                Finish & Consolidate
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
